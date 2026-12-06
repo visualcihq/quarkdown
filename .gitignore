@@ -112,3 +112,6 @@ nb-configuration.xml
 !.claude/skills/
 *.log
 **/_test/
+/visualci-out
+/visualci-tmp
+/mock/visualci_*.qd

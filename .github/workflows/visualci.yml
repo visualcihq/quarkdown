@@ -1,0 +1,57 @@
+name: VisualCI
+
+# Compiles the mock document to PDF in each color theme and layout, as a paged
+# document and as a plain one, and sends the PDFs to VisualCI, which compares
+# each page with the approved version.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pdfs:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+    - uses: ./.github/actions/setup-environment
+
+    - name: Build distribution
+      uses: burrunan/gradle-cache-action@v3
+      with:
+        job-id: main
+        arguments: distZip
+
+    - name: Unzip distribution
+      run: unzip -q build/distributions/quarkdown.zip -d build/distributions/
+
+    - name: Compile the mock in each theme
+      run: |
+        mkdir -p visualci-out
+        for doctype in paged plain; do
+          for color in $(cat .github/workflows/generate-pdf/color.txt); do
+            for layout in $(cat .github/workflows/generate-pdf/layout.txt); do
+              name="${doctype}_${color}_${layout}"
+              sed -e "s/^\.theme .*/.theme color:{$color} layout:{$layout}/" \
+                  -e "s/^\.doctype .*/.doctype {$doctype}/" mock/main.qd > "mock/visualci_$name.qd"
+              printf '\n.docname {%s}\n' "$name" >> "mock/visualci_$name.qd"
+              ./build/distributions/quarkdown/bin/quarkdown c "mock/visualci_$name.qd" -o visualci-tmp --pdf --pdf-no-sandbox
+            done
+          done
+        done
+        find visualci-tmp -maxdepth 1 -name '*.pdf' -exec mv {} visualci-out/ \;
+        ls -l visualci-out
+
+    - uses: DocSpring/visualci/clients/github-action@v0.2.34
+      with:
+        token: ${{ secrets.VISUALCI_TOKEN }}
+        upload: visualci-out
